@@ -1,12 +1,10 @@
-'use strict';
-const Generator = require('yeoman-generator');
-const books = require('../../utils/books');
-const { readYaml } = require('../../utils/yaml');
-const { farewell } = require('../../utils/messages');
-const chalk = require('chalk');
-const fs = require('fs');
-const { join } = require('path');
-const { spawn } = require('child_process');
+import fs from 'node:fs';
+import { join } from 'node:path';
+import chalk from 'chalk';
+import * as books from '../../utils/books.js';
+import ReadteractiveGenerator from '../../utils/generator.js';
+import { farewell } from '../../utils/messages.js';
+import { readYaml } from '../../utils/yaml.js';
 
 function extractLinks(bookpath, chapterId) {
   const mdPath = join(bookpath, chapterId, `${chapterId}.md`);
@@ -25,7 +23,7 @@ function extractLinks(bookpath, chapterId) {
     }
 
     return links;
-  } catch (_) {
+  } catch {
     return [];
   }
 }
@@ -83,33 +81,14 @@ function generateDotGraph({
   return lines.join('\n');
 }
 
-module.exports = class extends Generator {
-  constructor(args, opts) {
-    super(args, opts, { customInstallTask: true });
-  }
-
-  prompting() {
-    if (!books.isReadteractive(this.destinationPath())) {
-      this.log(chalk.red('You are not in Readteractive folder!'));
-      return;
-    }
-
-    const availableBooks = books.list(this.destinationPath());
-
-    if (availableBooks.length === 0) {
-      this.log(
-        chalk.red(
-          'There are no Readteractive books available in folder ' +
-            this.destinationPath() +
-            '!',
-        ),
-      );
-      return;
-    }
+export default class GraphGenerator extends ReadteractiveGenerator {
+  async prompting() {
+    const availableBooks = this.availableBooks();
+    if (!availableBooks) return;
 
     this.log("Ok, let's visualize the narrative branches graph.");
 
-    const graph = [
+    this.graph = await this.prompt([
       {
         type: 'select',
         name: 'book',
@@ -117,11 +96,7 @@ module.exports = class extends Generator {
         choices: availableBooks,
         store: true,
       },
-    ];
-
-    return this.prompt(graph).then((props) => {
-      this.graph = props;
-    });
+    ]);
   }
 
   writing() {
@@ -232,9 +207,7 @@ module.exports = class extends Generator {
     this.bookpath = bookpath;
   }
 
-  end() {
-    const self = this;
-
+  async end() {
     if (!this.graph || !this.dotPath) {
       this.log(farewell);
       return;
@@ -245,38 +218,27 @@ module.exports = class extends Generator {
     const renderHint = chalk.blue(
       `You can render the DOT file manually:\n  dot -Tpng ${dotPath} -o ${pngPath}`,
     );
-    const done = this.async();
 
-    const dot = spawn('dot', ['-Tpng', dotPath, '-o', pngPath]);
+    const result = await this.spawn('dot', ['-Tpng', dotPath, '-o', pngPath], {
+      reject: false,
+    });
 
-    let settled = false;
-
-    dot.on('error', () => {
-      if (settled) return;
-      settled = true;
-      self.log(
+    if (!result.failed) {
+      this.log(chalk.green(`Graph image rendered: ${pngPath}`));
+    } else if (result.exitCode === undefined) {
+      // Graphviz is not installed
+      this.log(
         chalk.yellow(
           '\nInstall Graphviz to render the graph image: ' +
             'https://graphviz.org/download/',
         ),
       );
-      self.log(renderHint);
-      self.log(farewell);
-      done();
-    });
+      this.log(renderHint);
+    } else {
+      this.log(chalk.yellow('Failed to render graph image.'));
+      this.log(renderHint);
+    }
 
-    dot.on('close', (code) => {
-      if (settled) return;
-      settled = true;
-      if (code === 0) {
-        self.log(chalk.green(`Graph image rendered: ${pngPath}`));
-      } else {
-        self.log(chalk.yellow('Failed to render graph image.'));
-        self.log(renderHint);
-      }
-
-      self.log(farewell);
-      done();
-    });
+    this.log(farewell);
   }
-};
+}

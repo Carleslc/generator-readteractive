@@ -1,82 +1,32 @@
-'use strict';
-const Generator = require('yeoman-generator');
-const books = require('../../utils/books');
-const { farewell } = require('../../utils/messages');
-const chalk = require('chalk');
-const { spawn } = require('child_process');
+import chalk from 'chalk';
+import ReadteractiveGenerator from '../../utils/generator.js';
+import { farewell } from '../../utils/messages.js';
+
+const SCROLL_CHOICE = 'Keep all opened chapters available with scroll';
 
 function validateMargin(margin) {
-  const valid = /^\d+(cm|in)$/.test(margin);
-  if (!valid) {
+  if (!/^\d+(cm|in)$/.test(margin)) {
     return 'Incorrect format (digit followed by cm or in)';
   }
 
   return true;
 }
 
-function exec(self, cmdArgs, then) {
-  const make = spawn(cmdArgs[0], cmdArgs.slice(1));
-
-  make.stdout.on('data', (data) => {
-    self.log(data.toString('utf8'));
-  });
-
-  make.stderr.on('data', (data) => {
-    self.log(chalk.red(data.toString('utf8')));
-  });
-
-  make.on('close', (code) => {
-    if (code !== 0) {
-      self.log(chalk.yellow('Warnings or errors detected.'));
-    }
-
-    then();
-  });
+function yesNo(bool) {
+  return bool ? 'yes' : 'no';
 }
 
-module.exports = class extends Generator {
-  constructor(args, opts) {
-    super(args, opts, { customInstallTask: true });
-  }
+const hasFormat = (format) => (props) => props.formats.includes(format);
+const html = hasFormat('html');
+const pdf = hasFormat('pdf');
+const epub = hasFormat('epub');
+const mobi = hasFormat('mobi');
+const isPrintable = (props) => pdf(props) || epub(props) || mobi(props);
 
-  prompting() {
-    if (!books.isReadteractive(this.destinationPath())) {
-      this.log(chalk.red('You are not in Readteractive folder!'));
-      return;
-    }
-
-    const availableBooks = books.list(this.destinationPath());
-
-    if (availableBooks.length === 0) {
-      this.log(
-        chalk.red(
-          'There are no Readteractive books available in folder ' +
-            this.destinationPath() +
-            '!',
-        ),
-      );
-      return;
-    }
-
-    function html(props) {
-      return props.formats.includes('html');
-    }
-
-    function pdf(props) {
-      return props.formats.includes('pdf');
-    }
-
-    function epub(props) {
-      return props.formats.includes('epub');
-    }
-
-    function mobi(props) {
-      return props.formats.includes('mobi');
-    }
-
-    function isPrintable(props) {
-      return pdf(props) || epub(props) || mobi(props);
-    }
+export default class BuildGenerator extends ReadteractiveGenerator {
+  async prompting() {
+    const availableBooks = this.availableBooks();
+    if (!availableBooks) return;
 
     this.log(
       chalk.blue(
@@ -85,7 +35,7 @@ module.exports = class extends Generator {
     );
     this.log("Ok, let's build your awesome book.");
 
-    const build = [
+    this.build = await this.prompt([
       {
         type: 'select',
         name: 'book',
@@ -106,10 +56,7 @@ module.exports = class extends Generator {
         name: 'scroll',
         when: html,
         message: 'Which showing chapters way do you prefer for HTML format?',
-        choices: [
-          'Show only the current chapter and hide others',
-          'Keep all opened chapters available with scroll',
-        ],
+        choices: ['Show only the current chapter and hide others', SCROLL_CHOICE],
         store: true,
       },
       {
@@ -128,70 +75,61 @@ module.exports = class extends Generator {
         validate: validateMargin,
         store: true,
       },
-    ];
+    ]);
 
-    return this.prompt(build).then((props) => {
-      this.build = props;
-
-      if (mobi(props) && !epub(props)) {
-        this.log(
-          chalk.yellow(
-            "Mobi converts from epub format, so I'll build epub format first.",
-          ),
-        );
-        this.build.formats.unshift('epub');
-      }
-    });
+    if (mobi(this.build) && !epub(this.build)) {
+      this.log(
+        chalk.yellow("Mobi converts from epub format, so I'll build epub format first."),
+      );
+      this.build.formats.unshift('epub');
+    }
   }
 
-  writing() {
-    const self = this;
+  /**
+   * Arguments of `make` to build the book in a format.
+   */
+  makeArgs(format) {
+    const args = [format];
 
-    function yesNo(bool) {
-      return bool ? 'yes' : 'no';
-    }
-
-    function scrollable(scroll) {
-      return yesNo(scroll === 'Keep all opened chapters available with scroll');
-    }
-
-    function make(format) {
-      let command = 'make ' + format;
-
-      function append(option, value, formats) {
-        if (value !== undefined && (formats === undefined || formats.includes(format))) {
-          command += ` ${option}=${value}`;
-        }
+    const append = (option, value, formats) => {
+      if (value !== undefined && (formats === undefined || formats.includes(format))) {
+        args.push(`${option}=${value}`);
       }
+    };
 
-      append('BOOK', self.build.book);
-      append('SCROLL', scrollable(self.build.scroll), ['html']);
-      append('PRINTED', yesNo(self.build.printed), ['pdf', 'epub', 'mobi']);
-      append('PDF_MARGIN', self.build.margin, ['pdf']);
+    append('BOOK', this.build.book);
+    append('SCROLL', yesNo(this.build.scroll === SCROLL_CHOICE), ['html']);
+    append('PRINTED', yesNo(this.build.printed), ['pdf', 'epub', 'mobi']);
+    append('PDF_MARGIN', this.build.margin, ['pdf']);
 
-      return command.split(' ');
-    }
+    return args;
+  }
 
+  async writing() {
     if (!this.build) return;
 
-    const done = this.async();
-    const formats = this.build.formats.slice();
+    for (const format of this.build.formats) {
+      this.log(chalk.blue(`Building ${chalk.blue.bold(format)}`));
 
-    function next() {
-      const format = formats.shift();
-      if (format === undefined) {
-        done();
-        return;
+      // Spawned in the Readteractive folder (the destination root), with its output in the terminal
+      const result = await this.spawn('make', this.makeArgs(format), {
+        reject: false,
+        stdio: 'inherit',
+      });
+
+      if (result.failed) {
+        this.log(
+          chalk.yellow(
+            result.exitCode === undefined
+              ? 'Make is not available, install it to build your book.'
+              : 'Warnings or errors detected.',
+          ),
+        );
       }
-
-      self.log(chalk.blue(`Building ${chalk.blue.bold(format)}`));
-      exec(self, make(format), next);
     }
-
-    next();
   }
 
   end() {
     this.log(farewell);
   }
-};
+}

@@ -1,6 +1,6 @@
-const fs = require('fs');
-const { join } = require('path');
-const { kebabCase } = require('lodash');
+import fs from 'node:fs';
+import { join } from 'node:path';
+import { kebabCase } from 'lodash-es';
 
 function isDirectory(filepath) {
   return fs.statSync(filepath).isDirectory();
@@ -14,7 +14,7 @@ function isNatural(s) {
   return /^\d+$/.test(s);
 }
 
-function orderSpecified(id) {
+export function orderSpecified(id) {
   const kebabId = kebabCase(id);
   const allParts = kebabId.split('-');
   const isOrderGiven = isNatural(allParts[0]);
@@ -29,7 +29,7 @@ function getOrder(chapter) {
   return isOrderGiven ? parseInt(idParts[0], 10) : -1;
 }
 
-function withoutOrder(chapter) {
+export function withoutOrder(chapter) {
   const { isOrderGiven, idParts } = orderSpecified(chapter);
   return isOrderGiven ? idParts[1] : chapter;
 }
@@ -39,65 +39,62 @@ function isChapter(bookpath, file) {
   return isDirectory(dirPath) && fs.existsSync(join(dirPath, `${file}.md`));
 }
 
-function listChapters(bookpath) {
+export function listChapters(bookpath) {
   return fs.readdirSync(bookpath).filter((file) => {
     try {
       return isChapter(bookpath, file);
-    } catch (_) {
+    } catch {
       return false;
     }
   });
 }
 
-module.exports = {
-  orderSpecified,
-  withoutOrder,
-  listChapters,
-  list(path) {
-    return fs.readdirSync(path).filter((file) => isBook(join(path, file)));
-  },
-  isReadteractive(path) {
-    return (
-      fs.existsSync(join(path, 'makefile')) &&
-      fs.existsSync(join(path, 'process_book.py'))
-    );
-  },
-  chapterOrder(bookpath) {
-    const chapters = listChapters(bookpath);
-    if (chapters.length === 0) {
-      return 0;
+export function list(path) {
+  return fs.readdirSync(path).filter((file) => isBook(join(path, file)));
+}
+
+export function isReadteractive(path) {
+  return (
+    fs.existsSync(join(path, 'makefile')) && fs.existsSync(join(path, 'process_book.py'))
+  );
+}
+
+export function chapterOrder(bookpath) {
+  const chapters = listChapters(bookpath);
+  if (chapters.length === 0) {
+    return 0;
+  }
+
+  return Math.max(...chapters.map((chapter) => getOrder(chapter))) + 1;
+}
+
+export function renameLinks(bookpath, oldId, newId) {
+  const oldRef = withoutOrder(oldId);
+  const newRef = withoutOrder(newId);
+  const linkRegex = new RegExp(
+    `\\(\\s*([^)]*?)\\s*->\\s*\\[\\s*(${oldRef}|${oldId})\\s*\\]\\s*\\)`,
+    'g',
+  );
+  const replaceRegex = new RegExp(`\\[\\s*(${oldRef}|${oldId})\\s*\\]`, 'g');
+  const newReplace = `[${newRef}]`;
+  const results = [];
+  for (const chapter of listChapters(bookpath).filter(
+    (chapter) => chapter !== newId && chapter !== oldId,
+  )) {
+    const chapterPath = join(bookpath, chapter, `${chapter}.md`);
+    const chapterContents = fs.readFileSync(chapterPath, 'utf8');
+    const texts = [];
+    let match;
+    while ((match = linkRegex.exec(chapterContents)) !== null) {
+      texts.push(match[1].trim());
     }
 
-    return Math.max(...chapters.map((chapter) => getOrder(chapter))) + 1;
-  },
-  renameLinks(bookpath, oldId, newId) {
-    const oldRef = withoutOrder(oldId);
-    const newRef = withoutOrder(newId);
-    const linkRegex = new RegExp(
-      `\\(\\s*([^)]*?)\\s*->\\s*\\[\\s*(${oldRef}|${oldId})\\s*\\]\\s*\\)`,
-      'g',
-    );
-    const replaceRegex = new RegExp(`\\[\\s*(${oldRef}|${oldId})\\s*\\]`, 'g');
-    const newReplace = `[${newRef}]`;
-    const results = [];
-    for (const chapter of listChapters(bookpath).filter(
-      (chapter) => chapter !== newId && chapter !== oldId,
-    )) {
-      const chapterPath = join(bookpath, chapter, `${chapter}.md`);
-      const chapterContents = fs.readFileSync(chapterPath, 'utf8');
-      const texts = [];
-      let match;
-      while ((match = linkRegex.exec(chapterContents)) !== null) {
-        texts.push(match[1].trim());
-      }
-
-      const chapterRefreshed = chapterContents.replace(replaceRegex, newReplace);
-      if (chapterRefreshed !== chapterContents) {
-        fs.writeFileSync(chapterPath, chapterRefreshed, 'utf8');
-        results.push({ chapter, texts });
-      }
+    const chapterRefreshed = chapterContents.replace(replaceRegex, newReplace);
+    if (chapterRefreshed !== chapterContents) {
+      fs.writeFileSync(chapterPath, chapterRefreshed, 'utf8');
+      results.push({ chapter, texts });
     }
+  }
 
-    return results;
-  },
-};
+  return results;
+}

@@ -1,12 +1,10 @@
-const yaml = require('js-yaml');
-const fs = require('fs');
+import fs from 'node:fs';
+import yaml from 'js-yaml';
 
-function readYaml(filepath) {
+export function readYaml(filepath) {
   try {
     return yaml.load(fs.readFileSync(filepath, 'utf8'));
-  } catch (_) {
+  } catch {
     return null;
   }
 }
-
-module.exports = { readYaml };
