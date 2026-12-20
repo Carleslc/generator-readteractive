@@ -66,3 +66,4 @@ Or check: https://www.npmjs.com/package/generator-readteractive
 |---------|-------------|
 | `0.0.0` | Initial release (book, chapter, build) |
 | `1.0.0` | Graph visualization (graph), dependency updates |
+| `2.0.0` | ESM and yeoman-generator 10 (requires Node 22.18+ and yo 5+), tests, dependency updates |

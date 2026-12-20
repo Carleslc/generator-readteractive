@@ -1,6 +1,6 @@
 {
   "name": "generator-readteractive",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "A yeoman generator for scaffolding Readteractive interactive books.",
   "homepage": "https://github.com/Carleslc/readteractive-generator",
   "author": {
