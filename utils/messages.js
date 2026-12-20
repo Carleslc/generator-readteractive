@@ -1,5 +1,3 @@
-const chalk = require('chalk');
+import chalk from 'chalk';
 
-const farewell = chalk.yellow('Happy writing! ') + chalk.gray('See you soon!');
-
-module.exports = { farewell };
+export const farewell = chalk.yellow('Happy writing! ') + chalk.gray('See you soon!');
